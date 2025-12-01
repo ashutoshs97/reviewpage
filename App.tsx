@@ -2,7 +2,8 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { 
   Search, Copy, Check, Film, X, Heart, 
   Maximize2, Share2, Clock, User, Video, 
-  ChevronDown, Sun, Moon
+  ChevronDown, Sun, Moon, Volume2, VolumeX,
+  ArrowUp, ExternalLink, ListFilter, Eye, EyeOff
 } from 'lucide-react';
 
 // --- Types ---
@@ -22,6 +23,8 @@ interface Review {
   spoilerText?: string; // Optional spoiler content
 }
 
+type SortOption = 'newest' | 'oldest' | 'az' | 'runtime';
+
 // --- Data ---
 const REVIEWS_DATA: Review[] = [
   {
@@ -32,7 +35,7 @@ const REVIEWS_DATA: Review[] = [
     verdict: "Rattling",
     director: "Max Winkler",
     cinematography: "Paul Koestner",
-    runtime: "9 Episodes",
+    runtime: "450 min", // Approx for 9 episodes
     image: "photo-1518281361980-b26bfd552bd6", // Dark moody atmosphere
     themeColor: "#52525b", // Zinc 600
     content: "Max Winkler’s series doesn't just recount facts; it drags you into the basement. Charlie Hunnam disappears completely, shedding his charisma to inhabit a terrifying, awkward void. Visually, the show nails the flat, gray despair of the Midwest, playing out more like a cold police transcript than a TV drama. It tightens the screws slowly until you walk away rattled."
@@ -159,11 +162,62 @@ const REVIEWS_DATA: Review[] = [
 
 const CATEGORIES = ["All", "Favorites", "Horror", "Drama", "Documentary", "Thriller", "International"];
 
+// --- Sound Utility ---
+// Uses Web Audio API for lightweight, generated UI sounds without external assets
+const playSound = (type: 'click' | 'hover' | 'open' | 'toggle', enabled: boolean) => {
+  if (!enabled) return;
+  const AudioContext = window.AudioContext || (window as any).webkitAudioContext;
+  if (!AudioContext) return;
+  
+  const ctx = new AudioContext();
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  
+  const now = ctx.currentTime;
+  
+  if (type === 'click') {
+    // High pitch, short blip
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(600, now);
+    osc.frequency.exponentialRampToValueAtTime(300, now + 0.15);
+    gain.gain.setValueAtTime(0.05, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    osc.start(now);
+    osc.stop(now + 0.15);
+  } else if (type === 'hover') {
+    // Very subtle low airy pop
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(200, now);
+    gain.gain.setValueAtTime(0.01, now);
+    gain.gain.linearRampToValueAtTime(0, now + 0.05);
+    osc.start(now);
+    osc.stop(now + 0.05);
+  } else if (type === 'open') {
+    // Rising swell
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(300, now);
+    osc.frequency.linearRampToValueAtTime(500, now + 0.3);
+    gain.gain.setValueAtTime(0.02, now);
+    gain.gain.linearRampToValueAtTime(0, now + 0.3);
+    osc.start(now);
+    osc.stop(now + 0.3);
+  } else if (type === 'toggle') {
+    // Mechanical click
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(400, now);
+    gain.gain.setValueAtTime(0.03, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+    osc.start(now);
+    osc.stop(now + 0.05);
+  }
+};
+
+
 // --- Helper Components ---
 
-/**
- * Skeleton Loader Component
- */
 const SkeletonCard = () => (
   <div className="rounded-xl border border-stone-200 dark:border-white/5 bg-stone-100/50 dark:bg-gray-900/40 p-6 sm:p-8 mb-6 h-[400px] animate-pulse">
     <div className="h-8 bg-stone-300 dark:bg-white/10 rounded w-3/4 mb-4"></div>
@@ -180,25 +234,28 @@ const SkeletonCard = () => (
   </div>
 );
 
-/**
- * Custom Cursor Component
- * Follows mouse with a slight delay and blend mode
- */
 const CustomCursor = () => {
   const [pos, setPos] = useState({ x: -100, y: -100 });
+  const [isPointer, setIsPointer] = useState(false);
   
   useEffect(() => {
-    const move = (e: MouseEvent) => setPos({ x: e.clientX, y: e.clientY });
+    const move = (e: MouseEvent) => {
+      setPos({ x: e.clientX, y: e.clientY });
+      const target = e.target as HTMLElement;
+      setIsPointer(window.getComputedStyle(target).cursor === 'pointer');
+    };
     window.addEventListener('mousemove', move);
     return () => window.removeEventListener('mousemove', move);
   }, []);
 
   return (
     <div 
-      className="custom-cursor pointer-events-none fixed z-[9999] h-8 w-8 -translate-x-1/2 -translate-y-1/2 rounded-full border border-editorial-accent/50 bg-editorial-accent/10 backdrop-blur-sm mix-blend-difference transition-transform duration-100 ease-out"
+      className={`custom-cursor pointer-events-none fixed z-[9999] -translate-x-1/2 -translate-y-1/2 rounded-full border border-editorial-accent/50 bg-editorial-accent/10 backdrop-blur-sm mix-blend-difference transition-all duration-150 ease-out flex items-center justify-center
+        ${isPointer ? 'h-12 w-12 border-editorial-accent' : 'h-8 w-8'}
+      `}
       style={{ left: pos.x, top: pos.y }}
     >
-      <div className="absolute top-1/2 left-1/2 h-1 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-editorial-accent"></div>
+      <div className={`rounded-full bg-editorial-accent transition-all duration-150 ${isPointer ? 'h-2 w-2' : 'h-1 w-1'}`}></div>
     </div>
   );
 };
@@ -209,15 +266,17 @@ const ReviewCard: React.FC<{
   review: Review;
   isFavorite: boolean;
   index: number;
+  soundEnabled: boolean;
   onToggleFavorite: (id: number) => void;
   onHover: (color: string) => void;
   onLeave: () => void;
   onOpenModal: (review: Review) => void;
-}> = ({ review, isFavorite, index, onToggleFavorite, onHover, onLeave, onOpenModal }) => {
+}> = ({ review, isFavorite, index, soundEnabled, onToggleFavorite, onHover, onLeave, onOpenModal }) => {
   const [copied, setCopied] = useState(false);
 
   const handleCopy = (e: React.MouseEvent) => {
     e.stopPropagation();
+    playSound('click', soundEnabled);
     const textToCopy = `"${review.title}" (${review.year}) - Verdict: ${review.verdict}\n\n${review.content}`;
     navigator.clipboard.writeText(textToCopy);
     setCopied(true);
@@ -226,16 +285,25 @@ const ReviewCard: React.FC<{
 
   return (
     <div 
-      className="group relative break-inside-avoid mb-6 rounded-xl border border-stone-200 dark:border-white/5 bg-white/60 dark:bg-gray-900/40 backdrop-blur-xl transition-all duration-500 hover:-translate-y-2 hover:border-editorial-accent/30 hover:shadow-[0_20px_40px_-15px_rgba(0,0,0,0.1)] dark:hover:shadow-[0_20px_40px_-15px_rgba(0,0,0,0.5)] overflow-hidden cursor-none opacity-0 animate-fade-in-up"
+      className="group relative break-inside-avoid mb-6 rounded-xl border border-stone-200 dark:border-white/5 bg-white/60 dark:bg-gray-900/40 backdrop-blur-xl transition-all duration-500 hover:-translate-y-2 hover:border-editorial-accent/50 hover:ring-1 hover:ring-editorial-accent/50 hover:shadow-[0_20px_40px_-15px_rgba(0,0,0,0.1)] dark:hover:shadow-[0_20px_40px_-15px_rgba(0,0,0,0.5)] overflow-hidden cursor-none opacity-0 animate-fade-in-up"
       style={{ animationDelay: `${index * 150}ms` }}
-      onMouseEnter={() => onHover(review.themeColor)}
+      onMouseEnter={() => {
+        onHover(review.themeColor);
+        playSound('hover', soundEnabled);
+      }}
       onMouseLeave={onLeave}
-      onClick={() => onOpenModal(review)}
+      onClick={() => {
+        playSound('open', soundEnabled);
+        onOpenModal(review);
+      }}
     >
       
+      {/* Noise Texture Overlay */}
+      <div className="absolute inset-0 z-0 bg-noise opacity-30 mix-blend-overlay pointer-events-none"></div>
+
       {/* Background Image (Subtle) */}
       <div 
-        className="absolute inset-0 z-0 opacity-0 group-hover:opacity-10 transition-opacity duration-700 bg-cover bg-center grayscale mix-blend-overlay"
+        className="absolute inset-0 z-0 opacity-0 group-hover:opacity-10 transition-all duration-700 group-hover:scale-105 bg-cover bg-center grayscale mix-blend-overlay"
         style={{ backgroundImage: `url(https://images.unsplash.com/${review.image}?auto=format&fit=crop&w=800&q=60)` }}
       />
       
@@ -246,6 +314,7 @@ const ReviewCard: React.FC<{
       <button 
         onClick={(e) => {
           e.stopPropagation();
+          playSound('click', soundEnabled);
           onToggleFavorite(review.id);
         }}
         className="absolute top-4 right-4 z-20 p-2 rounded-full transition-all duration-300 hover:bg-black/5 dark:hover:bg-white/10 active:scale-95 focus:outline-none"
@@ -314,28 +383,93 @@ const ReviewCard: React.FC<{
   );
 };
 
-const ReviewModal: React.FC<{ review: Review | null; onClose: () => void }> = ({ review, onClose }) => {
+const ReviewModal: React.FC<{ 
+  review: Review | null; 
+  soundEnabled: boolean;
+  onClose: () => void;
+}> = ({ review, soundEnabled, onClose }) => {
+  const [zenMode, setZenMode] = useState(false);
+
   if (!review) return null;
 
+  const toggleZen = () => {
+    playSound('toggle', soundEnabled);
+    setZenMode(!zenMode);
+  };
+
+  const zenClass = zenMode 
+    ? "fixed inset-0 z-[100] bg-[#f5f5f4] dark:bg-[#1c1917] flex justify-center overflow-y-auto"
+    : "fixed inset-0 z-[100] flex items-center justify-center p-4";
+
+  if (zenMode) {
+    return (
+      <div className={zenClass}>
+         <div className="w-full max-w-2xl px-8 py-20 min-h-screen">
+            <div className="fixed top-8 right-8 z-50 flex gap-4">
+              <button onClick={toggleZen} className="text-stone-400 hover:text-stone-900 dark:hover:text-white transition-colors" title="Exit Zen Mode">
+                <EyeOff size={24} />
+              </button>
+              <button onClick={onClose} className="text-stone-400 hover:text-stone-900 dark:hover:text-white transition-colors">
+                <X size={24} />
+              </button>
+            </div>
+            
+            <div className="animate-fade-in-up space-y-8">
+              <h1 className="font-serif text-5xl font-bold text-stone-900 dark:text-stone-100 text-center leading-tight mb-12">
+                {review.title}
+              </h1>
+              <div className="flex justify-center items-center gap-4 text-stone-500 dark:text-stone-400 font-sans text-sm tracking-widest uppercase mb-16">
+                 <span>{review.year}</span>
+                 <span>•</span>
+                 <span>{review.director}</span>
+                 <span>•</span>
+                 <span>{review.verdict}</span>
+              </div>
+              <p className="font-serif text-xl sm:text-2xl leading-relaxed text-stone-800 dark:text-stone-300 antialiased text-justify">
+                {review.content}
+              </p>
+              {review.spoilerText && (
+                <div className="mt-12 p-8 bg-stone-100 dark:bg-stone-900/50 rounded-sm border-l-2 border-red-400">
+                   <p className="font-sans text-sm text-red-500 uppercase tracking-widest mb-4">Spoiler</p>
+                   <p className="font-serif text-lg text-stone-700 dark:text-stone-400 italic">
+                     {review.spoilerText}
+                   </p>
+                </div>
+              )}
+            </div>
+         </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+    <div className={zenClass}>
       <div className="absolute inset-0 bg-stone-200/80 dark:bg-black/80 backdrop-blur-md transition-opacity" onClick={onClose} />
-      <div className="relative w-full max-w-2xl transform overflow-hidden rounded-2xl border border-stone-200 dark:border-white/10 bg-stone-50 dark:bg-[#0f0f11] shadow-2xl transition-all animate-fade-in-up">
+      <div className="relative w-full max-w-2xl transform overflow-hidden rounded-2xl border border-stone-200 dark:border-white/10 bg-stone-50 dark:bg-[#0f0f11] shadow-2xl transition-all animate-fade-in-up max-h-[90vh] overflow-y-auto custom-scrollbar">
         
         {/* Modal Header Image */}
-        <div className="relative h-48 sm:h-64 w-full overflow-hidden">
+        <div className="relative h-48 sm:h-64 w-full overflow-hidden shrink-0">
           <div className="absolute inset-0 bg-gradient-to-t from-stone-50 dark:from-[#0f0f11] to-transparent z-10" />
           <img 
             src={`https://images.unsplash.com/${review.image}?auto=format&fit=crop&w=1200&q=80`} 
             alt={review.title} 
             className="h-full w-full object-cover opacity-60"
           />
-          <button 
-            onClick={onClose}
-            className="absolute top-4 right-4 z-20 p-2 rounded-full bg-white/50 dark:bg-black/50 hover:bg-white/80 dark:hover:bg-white/10 text-black dark:text-white transition-colors"
-          >
-            <X size={20} />
-          </button>
+          <div className="absolute top-4 right-4 z-20 flex gap-2">
+            <button 
+              onClick={toggleZen}
+              className="p-2 rounded-full bg-white/50 dark:bg-black/50 hover:bg-white/80 dark:hover:bg-white/10 text-black dark:text-white transition-colors"
+              title="Enter Zen Mode"
+            >
+              <Eye size={20} />
+            </button>
+            <button 
+              onClick={onClose}
+              className="p-2 rounded-full bg-white/50 dark:bg-black/50 hover:bg-white/80 dark:hover:bg-white/10 text-black dark:text-white transition-colors"
+            >
+              <X size={20} />
+            </button>
+          </div>
         </div>
 
         {/* Modal Content */}
@@ -377,6 +511,32 @@ const ReviewModal: React.FC<{ review: Review | null; onClose: () => void }> = ({
                    <h4 className="text-xs font-bold uppercase tracking-widest text-editorial-mutedLight dark:text-editorial-muted mb-2">Cinematography</h4>
                    <p className="text-stone-800 dark:text-white font-serif">{review.cinematography || 'Unknown'}</p>
                 </div>
+                
+                {/* External Links */}
+                <div>
+                   <h4 className="text-xs font-bold uppercase tracking-widest text-editorial-mutedLight dark:text-editorial-muted mb-2">External Links</h4>
+                   <div className="flex flex-col gap-2">
+                     <a 
+                       href={`https://letterboxd.com/search/${encodeURIComponent(review.title)}`} 
+                       target="_blank" 
+                       rel="noopener noreferrer"
+                       className="flex items-center justify-between text-sm text-stone-600 dark:text-gray-400 hover:text-editorial-accent dark:hover:text-editorial-accent transition-colors"
+                     >
+                       <span>Letterboxd</span>
+                       <ExternalLink size={12} />
+                     </a>
+                     <a 
+                       href={`https://www.imdb.com/find?q=${encodeURIComponent(review.title)}`} 
+                       target="_blank" 
+                       rel="noopener noreferrer"
+                       className="flex items-center justify-between text-sm text-stone-600 dark:text-gray-400 hover:text-editorial-accent dark:hover:text-editorial-accent transition-colors"
+                     >
+                       <span>IMDb</span>
+                       <ExternalLink size={12} />
+                     </a>
+                   </div>
+                </div>
+
                 <div>
                    <h4 className="text-xs font-bold uppercase tracking-widest text-editorial-mutedLight dark:text-editorial-muted mb-2">Share</h4>
                    <button 
@@ -412,10 +572,23 @@ const App: React.FC = () => {
   const [visibleCount, setVisibleCount] = useState(6);
   const [isLoading, setIsLoading] = useState(true);
   
+  // New States
+  const [sortOption, setSortOption] = useState<SortOption>('newest');
+  const [showScrollTop, setShowScrollTop] = useState(false);
+  const [isSortOpen, setIsSortOpen] = useState(false);
+  
   // Theme State
   const [isDark, setIsDark] = useState(() => {
     if (typeof window !== 'undefined') {
        return localStorage.theme === 'dark' || (!('theme' in localStorage) && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    }
+    return true;
+  });
+
+  // Sound State
+  const [soundEnabled, setSoundEnabled] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('ghostwriter_sound') !== 'false';
     }
     return true;
   });
@@ -431,6 +604,10 @@ const App: React.FC = () => {
   }, [favorites]);
 
   useEffect(() => {
+    localStorage.setItem('ghostwriter_sound', String(soundEnabled));
+  }, [soundEnabled]);
+
+  useEffect(() => {
     const root = window.document.documentElement;
     if (isDark) {
       root.classList.add('dark');
@@ -441,23 +618,31 @@ const App: React.FC = () => {
     }
   }, [isDark]);
 
+  // Dynamic Favicon Effect
+  useEffect(() => {
+    const link = document.getElementById('dynamic-favicon') as HTMLLinkElement;
+    if (link) {
+      const color = isDark ? '#ffffff' : '#0a0a0c';
+      // Encoded SVG string
+      const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='${encodeURIComponent(color)}' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='2' y='2' width='20' height='20' rx='2.18' ry='2.18'></rect><line x1='7' y1='2' x2='7' y2='22'></line><line x1='17' y1='2' x2='17' y2='22'></line><line x1='2' y1='12' x2='22' y2='12'></line><line x1='2' y1='7' x2='7' y2='7'></line><line x1='2' y1='17' x2='7' y2='17'></line><line x1='17' y1='17' x2='22' y2='17'></line><line x1='17' y1='7' x2='22' y2='7'></line></svg>`;
+      link.href = `data:image/svg+xml,${svg}`;
+    }
+  }, [isDark]);
+
   const toggleFavorite = (id: number) => {
     setFavorites(prev => 
       prev.includes(id) ? prev.filter(fid => fid !== id) : [...prev, id]
     );
   };
 
-  // Parallax & Scroll Refs
   const bgBlob1Ref = useRef<HTMLDivElement>(null);
   const bgBlob2Ref = useRef<HTMLDivElement>(null);
 
-  // Fake Loading
   useEffect(() => {
     const timer = setTimeout(() => setIsLoading(false), 2000);
     return () => clearTimeout(timer);
   }, []);
 
-  // Scroll Listeners
   useEffect(() => {
     const handleScroll = () => {
       const y = window.scrollY;
@@ -466,6 +651,7 @@ const App: React.FC = () => {
       
       setScrollProgress(scrolled);
       setIsScrolled(y > 50);
+      setShowScrollTop(y > window.innerHeight * 2);
 
       if (bgBlob1Ref.current) bgBlob1Ref.current.style.transform = `translate3d(0, -${y * 0.15}px, 0)`;
       if (bgBlob2Ref.current) bgBlob2Ref.current.style.transform = `translate3d(0, -${y * 0.08}px, 0)`;
@@ -475,34 +661,48 @@ const App: React.FC = () => {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
-  // Update Page Title for SEO
   useEffect(() => {
     document.title = activeCategory === "All" 
       ? "The Ghostwriter's Ledger" 
       : `${activeCategory} | The Ghostwriter's Ledger`;
   }, [activeCategory]);
 
-  // Filter Logic
-  const filteredReviews = useMemo(() => {
-    return REVIEWS_DATA.filter((review) => {
+  const processedReviews = useMemo(() => {
+    // 1. Filter
+    const filtered = REVIEWS_DATA.filter((review) => {
       let matchesCategory = true;
       if (activeCategory === "Favorites") {
         matchesCategory = favorites.includes(review.id);
       } else if (activeCategory !== "All") {
         matchesCategory = review.genre === activeCategory;
       }
-
       const matchesSearch = 
         review.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
         review.content.toLowerCase().includes(searchQuery.toLowerCase());
-      
       return matchesCategory && matchesSearch;
     });
-  }, [activeCategory, searchQuery, favorites]);
 
-  // Pagination Logic
-  const visibleReviews = filteredReviews.slice(0, visibleCount);
-  const hasMore = visibleReviews.length < filteredReviews.length;
+    // 2. Sort
+    return filtered.sort((a, b) => {
+      switch (sortOption) {
+        case 'newest':
+          return parseInt(b.year) - parseInt(a.year);
+        case 'oldest':
+          return parseInt(a.year) - parseInt(b.year);
+        case 'az':
+          return a.title.localeCompare(b.title);
+        case 'runtime':
+          const runtimeA = parseInt(a.runtime || '0');
+          const runtimeB = parseInt(b.runtime || '0');
+          return runtimeB - runtimeA;
+        default:
+          return 0;
+      }
+    });
+  }, [activeCategory, searchQuery, favorites, sortOption]);
+
+  const visibleReviews = processedReviews.slice(0, visibleCount);
+  const hasMore = visibleReviews.length < processedReviews.length;
 
   return (
     <div className="min-h-screen w-full bg-editorial-light dark:bg-[#0a0a0c] text-editorial-textLight dark:text-editorial-text selection:bg-editorial-accent/30 selection:text-white relative overflow-hidden transition-colors duration-500">
@@ -512,7 +712,18 @@ const App: React.FC = () => {
       {/* Scroll Progress Bar */}
       <div className="fixed top-0 left-0 h-1 bg-editorial-accent z-[100]" style={{ width: `${scrollProgress}%` }} />
 
-      {/* Background Gradient Mesh with Dynamic Color */}
+      {/* Scroll To Top Button */}
+      <button
+        onClick={() => {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          playSound('click', soundEnabled);
+        }}
+        className={`fixed bottom-8 right-8 z-[90] p-3 rounded-full bg-white dark:bg-stone-800 shadow-lg border border-stone-200 dark:border-white/10 text-stone-900 dark:text-white transition-all duration-500 hover:scale-110 hover:bg-editorial-accent dark:hover:bg-editorial-accent ${showScrollTop ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-10 pointer-events-none'}`}
+      >
+        <ArrowUp size={20} />
+      </button>
+
+      {/* Background Gradient Mesh */}
       <div className="fixed inset-0 z-0 pointer-events-none transition-colors duration-1000 overflow-hidden">
         <div 
           ref={bgBlob1Ref}
@@ -529,9 +740,22 @@ const App: React.FC = () => {
       <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-24">
         
         {/* Navigation / Toggle */}
-        <div className="absolute top-6 right-4 sm:right-8 z-50">
+        <div className="absolute top-6 right-4 sm:right-8 z-50 flex items-center gap-3">
            <button 
-             onClick={() => setIsDark(!isDark)}
+             onClick={() => {
+               setSoundEnabled(!soundEnabled);
+               playSound('toggle', !soundEnabled); // Play sound if turning ON
+             }}
+             className="p-3 rounded-full bg-black/5 dark:bg-white/5 border border-black/5 dark:border-white/5 backdrop-blur hover:bg-black/10 dark:hover:bg-white/10 transition-colors group"
+             title={soundEnabled ? "Mute Sounds" : "Enable Sounds"}
+           >
+             {soundEnabled ? <Volume2 size={20} className="text-stone-700 dark:text-stone-300" /> : <VolumeX size={20} className="text-stone-400 dark:text-stone-600" />}
+           </button>
+           <button 
+             onClick={() => {
+               setIsDark(!isDark);
+               playSound('toggle', soundEnabled);
+             }}
              className="p-3 rounded-full bg-black/5 dark:bg-white/5 border border-black/5 dark:border-white/5 backdrop-blur hover:bg-black/10 dark:hover:bg-white/10 transition-colors"
            >
              {isDark ? <Sun size={20} className="text-white" /> : <Moon size={20} className="text-stone-800" />}
@@ -562,7 +786,7 @@ const App: React.FC = () => {
 
         {/* Sticky Filter Bar */}
         <div className={`sticky top-6 z-50 mb-12 transition-all duration-300 ${isScrolled ? 'translate-y-0' : 'translate-y-2'}`}>
-          <div className="mx-auto max-w-5xl rounded-2xl border border-stone-200 dark:border-white/10 bg-white/70 dark:bg-gray-900/60 backdrop-blur-2xl shadow-xl dark:shadow-2xl p-2 sm:p-3">
+          <div className="mx-auto max-w-5xl rounded-2xl border border-stone-200 dark:border-white/10 bg-white/70 dark:bg-gray-900/60 backdrop-blur-2xl shadow-xl dark:shadow-2xl p-2 sm:p-3 relative overflow-visible">
             <div className="flex flex-col md:flex-row items-center gap-4 justify-between">
               
               {/* Category Pills */}
@@ -573,7 +797,8 @@ const App: React.FC = () => {
                       key={category}
                       onClick={() => {
                         setActiveCategory(category);
-                        setVisibleCount(6); // Reset pagination on filter change
+                        setVisibleCount(6);
+                        playSound('click', soundEnabled);
                       }}
                       className={`
                         relative px-4 py-2 rounded-full text-sm font-medium transition-all duration-300 whitespace-nowrap flex items-center gap-1.5
@@ -591,27 +816,71 @@ const App: React.FC = () => {
                 </div>
               </div>
 
-              {/* Search Input */}
-              <div className="relative w-full md:w-64 group">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                  <Search className="h-4 w-4 text-stone-400 dark:text-gray-500 group-focus-within:text-editorial-accent transition-colors duration-300" />
+              <div className="flex items-center gap-3 w-full md:w-auto">
+                {/* Search Input */}
+                <div className="relative flex-grow md:w-48 group">
+                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                    <Search className="h-4 w-4 text-stone-400 dark:text-gray-500 group-focus-within:text-editorial-accent transition-colors duration-300" />
+                  </div>
+                  <input
+                    type="text"
+                    placeholder="Search..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="block w-full pl-10 pr-4 py-2 bg-stone-100 dark:bg-black/20 border border-stone-200 dark:border-white/5 rounded-full text-sm text-stone-900 dark:text-gray-200 placeholder-stone-400 dark:placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-editorial-accent/50 focus:bg-white dark:focus:bg-black/40 transition-all duration-300"
+                  />
+                  {searchQuery && (
+                    <button 
+                      onClick={() => {
+                        setSearchQuery('');
+                        playSound('click', soundEnabled);
+                      }}
+                      className="absolute inset-y-0 right-0 pr-3 flex items-center text-stone-400 dark:text-gray-500 hover:text-black dark:hover:text-white"
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
                 </div>
-                <input
-                  type="text"
-                  placeholder="Search reviews..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="block w-full pl-10 pr-4 py-2 bg-stone-100 dark:bg-black/20 border border-stone-200 dark:border-white/5 rounded-full text-sm text-stone-900 dark:text-gray-200 placeholder-stone-400 dark:placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-editorial-accent/50 focus:bg-white dark:focus:bg-black/40 transition-all duration-300"
-                />
-                {searchQuery && (
+
+                {/* Sort Dropdown */}
+                <div className="relative">
                   <button 
-                    onClick={() => setSearchQuery('')}
-                    className="absolute inset-y-0 right-0 pr-3 flex items-center text-stone-400 dark:text-gray-500 hover:text-black dark:hover:text-white"
+                    onClick={() => {
+                      setIsSortOpen(!isSortOpen);
+                      playSound('click', soundEnabled);
+                    }}
+                    className="p-2 rounded-full bg-stone-100 dark:bg-black/20 border border-stone-200 dark:border-white/5 hover:bg-stone-200 dark:hover:bg-white/10 transition-colors text-stone-600 dark:text-stone-400"
                   >
-                    <X size={14} />
+                    <ListFilter size={18} />
                   </button>
-                )}
+                  
+                  {isSortOpen && (
+                    <div className="absolute right-0 top-full mt-2 w-48 rounded-xl border border-stone-200 dark:border-white/10 bg-white dark:bg-[#151518] shadow-xl overflow-hidden z-[60] animate-fade-in-up" style={{ animationDuration: '0.2s' }}>
+                      <div className="p-1">
+                        {[
+                          { id: 'newest', label: 'Newest First' },
+                          { id: 'oldest', label: 'Oldest First' },
+                          { id: 'az', label: 'Alphabetical (A-Z)' },
+                          { id: 'runtime', label: 'Longest Runtime' },
+                        ].map((opt) => (
+                          <button
+                            key={opt.id}
+                            onClick={() => {
+                              setSortOption(opt.id as SortOption);
+                              setIsSortOpen(false);
+                              playSound('click', soundEnabled);
+                            }}
+                            className={`w-full text-left px-4 py-2 text-sm rounded-lg transition-colors ${sortOption === opt.id ? 'bg-editorial-accent/10 text-editorial-accent' : 'text-stone-600 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-white/5'}`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
+
             </div>
           </div>
         </div>
@@ -628,6 +897,7 @@ const App: React.FC = () => {
                 review={review} 
                 index={index}
                 isFavorite={favorites.includes(review.id)}
+                soundEnabled={soundEnabled}
                 onToggleFavorite={toggleFavorite}
                 onHover={setHoveredColor}
                 onLeave={() => setHoveredColor(null)}
@@ -651,7 +921,10 @@ const App: React.FC = () => {
         {!isLoading && hasMore && (
            <div className="mt-16 text-center animate-fade-in-up">
               <button 
-                onClick={() => setVisibleCount(prev => prev + 3)}
+                onClick={() => {
+                  setVisibleCount(prev => prev + 3);
+                  playSound('click', soundEnabled);
+                }}
                 className="group inline-flex items-center gap-2 px-8 py-3 rounded-full border border-stone-200 dark:border-white/10 bg-white dark:bg-white/5 hover:bg-stone-100 dark:hover:bg-white/10 hover:border-editorial-accent/30 transition-all duration-300 shadow-lg dark:shadow-none"
               >
                 <span className="text-sm font-medium text-editorial-textLight dark:text-editorial-text group-hover:text-black dark:group-hover:text-white">Load More Reviews</span>
@@ -664,7 +937,14 @@ const App: React.FC = () => {
 
       {/* Modals */}
       {selectedReview && (
-        <ReviewModal review={selectedReview} onClose={() => setSelectedReview(null)} />
+        <ReviewModal 
+          review={selectedReview} 
+          soundEnabled={soundEnabled}
+          onClose={() => {
+            playSound('click', soundEnabled);
+            setSelectedReview(null);
+          }} 
+        />
       )}
     </div>
   );
