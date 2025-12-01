@@ -1,0 +1,21 @@
+{
+  "name": "The Ghostwriter's Ledger",
+  "short_name": "Ghostwriter",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#0a0a0c",
+  "theme_color": "#0a0a0c",
+  "description": "A high-end film review portfolio.",
+  "icons": [
+    {
+      "src": "https://aistudiocdn.com/lucide-react@^0.555.0/icons/film.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "https://aistudiocdn.com/lucide-react@^0.555.0/icons/film.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml"
+    }
+  ]
+}
